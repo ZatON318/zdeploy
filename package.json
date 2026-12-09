@@ -1,0 +1,21 @@
+{
+  "name": "zdeploy",
+  "version": "0.1.0",
+  "private": true,
+  "packageManager": "pnpm@12.28.0",
+  "engines": {
+    "node": ">=24"
+  },
+  "scripts": {
+    "dev": "pnpm --filter @zdeploy/panel dev",
+    "build": "pnpm --filter @zdeploy/panel build",
+    "start": "pnpm --filter @zdeploy/panel start",
+    "typecheck": "pnpm -r typecheck",
+    "db:generate": "pnpm --filter @zdeploy/db generate",
+    "db:migrate": "pnpm --filter @zdeploy/db migrate",
+    "db:push": "pnpm --filter @zdeploy/db push",
+    "db:studio": "pnpm --filter @zdeploy/db studio",
+    "up": "docker compose up -d",
+    "down": "docker compose down"
+  }
+}

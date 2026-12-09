@@ -1,0 +1,26 @@
+name: zdeploy
+
+services:
+  postgres:
+    image: postgres:17-alpine
+    container_name: zdeploy-postgres
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: zdeploy
+      POSTGRES_PASSWORD: zdeploy
+      POSTGRES_DB: zdeploy
+    # Bound to loopback only, and on a non-default port so an existing
+    # Postgres install on 5432 is never touched.
+    ports:
+      - "127.0.0.1:55432:5432"
+    volumes:
+      - zdeploy-postgres-data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U zdeploy -d zdeploy"]
+      interval: 5s
+      timeout: 5s
+      retries: 12
+
+volumes:
+  zdeploy-postgres-data:
+    name: zdeploy-postgres-data

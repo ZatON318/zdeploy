@@ -1,0 +1,39 @@
+"use client";
+
+import { useActionState } from "react";
+
+import { Alert } from "@/components/ui/alert";
+import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
+import type { FormState } from "@/lib/form";
+
+import { createServerAction } from "./actions";
+
+export function ServerForm() {
+  const [state, formAction, pending] = useActionState<FormState, FormData>(createServerAction, {});
+
+  return (
+    <form action={formAction} className="space-y-4">
+      <div className="space-y-1.5">
+        <Label htmlFor="name">Name</Label>
+        <Input id="name" name="name" placeholder="build-node-01" required />
+      </div>
+
+      <div className="space-y-1.5">
+        <Label htmlFor="wgIp">WireGuard IP (optional)</Label>
+        <Input id="wgIp" name="wgIp" placeholder="10.8.0.2" inputMode="numeric" />
+        <p className="text-xs text-muted-foreground">
+          Leave empty to let WarpScape assign one during onboarding in M1.
+        </p>
+      </div>
+
+      {state.error ? <Alert variant="error">{state.error}</Alert> : null}
+      {state.success ? <Alert variant="success">{state.success}</Alert> : null}
+
+      <Button type="submit" className="w-full" disabled={pending}>
+        {pending ? "Adding…" : "Add server"}
+      </Button>
+    </form>
+  );
+}
