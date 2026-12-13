@@ -88,6 +88,10 @@ export const servers = pgTable(
     wgIp: text("wg_ip").unique(),
     publicHost: text("public_host"),
     agentVersion: text("agent_version"),
+    /** Base URL the core uses to reach the agent over WireGuard, e.g. http://10.8.0.5:7717. */
+    agentUrl: text("agent_url"),
+    /** AES-GCM encrypted bearer token for the agent API. */
+    agentTokenEncrypted: text("agent_token_encrypted"),
     lastSeenAt: timestamp("last_seen_at", { withTimezone: true }),
     installTokenHash: text("install_token_hash"),
     portRangeStart: integer("port_range_start").notNull().default(20000),
@@ -160,6 +164,7 @@ export const services = pgTable(
     /** Runtime settings: ports, env, volumes, healthcheck. */
     config: jsonb("config").$type<Record<string, unknown>>().notNull().default({}),
     activeSlot: deploymentSlot("active_slot").notNull().default("blue"),
+    activeDeploymentId: uuid("active_deployment_id"),
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
     updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
   },
@@ -183,6 +188,7 @@ export const deployments = pgTable(
     imageTag: text("image_tag"),
     triggeredBy: uuid("triggered_by").references(() => users.id, { onDelete: "set null" }),
     logPath: text("log_path"),
+    errorMessage: text("error_message"),
     startedAt: timestamp("started_at", { withTimezone: true }),
     finishedAt: timestamp("finished_at", { withTimezone: true }),
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),

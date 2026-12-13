@@ -4,11 +4,12 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 
 import { Badge } from "@/components/ui/badge";
-import { Button } from "@/components/ui/button";
+import { buttonVariants } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { EmptyState } from "@/components/ui/empty-state";
 import { PageHeader } from "@/components/ui/page-header";
 import { formatDate } from "@/lib/format";
+import { cn } from "@/lib/utils";
 
 import { environments, getDb, projects, services } from "@zdeploy/db";
 
@@ -57,10 +58,13 @@ export default async function ProjectDetailPage({
         title={project.name}
         description={project.description ?? "No description."}
         actions={
-          <Button disabled title="Service creation arrives in milestone 1">
+          <Link
+            href={`/projects/${project.slug}/services/new`}
+            className={cn(buttonVariants())}
+          >
             <Plus />
             New service
-          </Button>
+          </Link>
         }
       />
 
@@ -88,8 +92,17 @@ export default async function ProjectDetailPage({
                     <EmptyState
                       icon={Boxes}
                       title="No services yet"
-                      description="Applications, compose stacks and databases will land here in milestone 1."
+                      description="Create a service to deploy an application from a git repository."
                       className="py-8"
+                      action={
+                        <Link
+                          href={`/projects/${project.slug}/services/new`}
+                          className={cn(buttonVariants({ variant: "secondary", size: "sm" }))}
+                        >
+                          <Plus />
+                          New service
+                        </Link>
+                      }
                     />
                   ) : (
                     <ul className="divide-y divide-border/70">

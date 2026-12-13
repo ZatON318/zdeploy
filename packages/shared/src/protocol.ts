@@ -57,3 +57,70 @@ export type DeploymentSlot = z.infer<typeof deploymentSlotSchema>;
 
 export const edgeModeSchema = z.enum(["dedicated", "behind-proxy", "attach"]);
 export type EdgeMode = z.infer<typeof edgeModeSchema>;
+
+/* -------------------------------------------------------------------------- */
+/* Core → node agent                                                          */
+/* -------------------------------------------------------------------------- */
+
+export const AGENT_PROTOCOL_VERSION = 1;
+
+export const serviceSourceSchema = z.object({
+  kind: z.enum(["git", "image"]).default("git"),
+  repoUrl: z.string().optional(),
+  branch: z.string().optional(),
+  image: z.string().optional(),
+});
+
+export const serviceConfigSchema = z.object({
+  internalPort: z.number().int().min(1).max(65535).default(80),
+  dockerfile: z.string().default("Dockerfile"),
+  context: z.string().default("."),
+  env: z.record(z.string(), z.string()).default({}),
+});
+
+export type ServiceSource = z.infer<typeof serviceSourceSchema>;
+export type ServiceConfig = z.infer<typeof serviceConfigSchema>;
+
+export const agentDeployJobSchema = z.object({
+  installId: z.string(),
+  deploymentId: z.string(),
+  serviceId: z.string(),
+  serviceName: z.string(),
+  slot: deploymentSlotSchema,
+  image: z.string(),
+  bindIp: z.string(),
+  hostPort: z.number().int().min(1).max(65535),
+  internalPort: z.number().int().min(1).max(65535),
+  source: serviceSourceSchema,
+  build: z.object({
+    dockerfile: z.string(),
+    context: z.string(),
+  }),
+  env: z.record(z.string(), z.string()),
+});
+
+export type AgentDeployJob = z.infer<typeof agentDeployJobSchema>;
+
+export const agentEventSchema = z.discriminatedUnion("type", [
+  z.object({ type: z.literal("log"), message: z.string() }),
+  z.object({
+    type: z.literal("result"),
+    ok: z.boolean(),
+    containerId: z.string().optional(),
+    containerName: z.string().optional(),
+    error: z.string().optional(),
+  }),
+]);
+
+export type AgentEvent = z.infer<typeof agentEventSchema>;
+
+export const agentContainerSchema = z.object({
+  id: z.string(),
+  name: z.string(),
+  state: z.string(),
+  serviceId: z.string().optional(),
+  deploymentId: z.string().optional(),
+  slot: z.string().optional(),
+});
+
+export type AgentContainer = z.infer<typeof agentContainerSchema>;

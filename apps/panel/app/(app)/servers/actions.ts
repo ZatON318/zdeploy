@@ -1,14 +1,15 @@
 "use server";
 
-import { randomUUID } from "node:crypto";
+import { randomBytes, randomUUID } from "node:crypto";
 
 import { eq } from "drizzle-orm";
 import { revalidatePath } from "next/cache";
 
 import { getDb, servers } from "@zdeploy/db";
-import { serverCreateSchema, slugify } from "@zdeploy/shared";
+import { serverCreateSchema, slugify, AGENT_DEFAULT_PORT } from "@zdeploy/shared";
 
 import { requireUser } from "@/lib/auth/session";
+import { encryptSecret } from "@/lib/crypto";
 import { readField, type FormState } from "@/lib/form";
 import { firstIssue, isUniqueViolation } from "@/lib/validation";
 
@@ -20,6 +21,7 @@ export async function createServerAction(
 
   const parsed = serverCreateSchema.safeParse({
     name: readField(formData, "name"),
+    agentUrl: readField(formData, "agentUrl"),
     wgIp: readField(formData, "wgIp"),
   });
 
@@ -29,6 +31,7 @@ export async function createServerAction(
 
   const baseSlug = slugify(parsed.data.name) || "server";
   const db = getDb();
+  const agentToken = randomBytes(32).toString("base64url");
 
   try {
     const [existing] = await db
@@ -45,6 +48,8 @@ export async function createServerAction(
       slug,
       kind: "app",
       status: "pending",
+      agentUrl: parsed.data.agentUrl ?? null,
+      agentTokenEncrypted: encryptSecret(agentToken),
       wgIp: parsed.data.wgIp ?? null,
     });
   } catch (error) {
@@ -55,5 +60,11 @@ export async function createServerAction(
   }
 
   revalidatePath("/servers");
-  return { success: "Server added. Agent onboarding arrives in milestone 1." };
+  return {
+    success: [
+      "Server added. Start the agent on that machine with:",
+      `zdeploy-agent --addr 0.0.0.0:${AGENT_DEFAULT_PORT} --token ${agentToken}`,
+      "The token is shown only once — store it before leaving this page.",
+    ].join("\n\n"),
+  };
 }

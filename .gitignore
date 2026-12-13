@@ -13,3 +13,5 @@ Thumbs.db
 coverage/
 *.log
 .vercel/
+.data/
+apps/agent/bin/

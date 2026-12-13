@@ -142,11 +142,12 @@ export default async function DashboardPage() {
           <CardContent className="space-y-4">
             <div className="space-y-1.5">
               <div className="flex items-center gap-2">
-                <Badge>M1</Badge>
-                <span className="text-sm font-medium text-foreground">Deploy loop</span>
+                <Badge variant="success">M1</Badge>
+                <span className="text-sm font-medium text-foreground">Deploy loop shipped</span>
               </div>
               <p className="text-sm text-muted-foreground">
-                Node agent, Dockerfile builds, blue/green ports, logs and the drift reconciler.
+                Node agent, Dockerfile builds, blue/green slots, live logs and drift detection are
+                live.
               </p>
             </div>
             <div className="space-y-1.5">

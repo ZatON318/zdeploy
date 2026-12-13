@@ -5,12 +5,14 @@ import { cn } from "@/lib/utils";
 
 const styles = {
   error: "border-danger/30 bg-danger/10 text-rose-300",
+  warning: "border-amber-500/30 bg-amber-500/10 text-amber-300",
   success: "border-emerald-500/30 bg-emerald-500/10 text-emerald-300",
   info: "border-primary/30 bg-primary/10 text-indigo-300",
 } as const;
 
 const icons = {
   error: AlertTriangle,
+  warning: AlertTriangle,
   success: CheckCircle2,
   info: Info,
 } as const;

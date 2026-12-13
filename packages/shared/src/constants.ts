@@ -36,4 +36,6 @@ export const WG_DEFAULTS = {
 export const SESSION_COOKIE = "zdeploy_session";
 export const SESSION_TTL_DAYS = 30;
 
+export const AGENT_DEFAULT_PORT = 7717;
+
 export const MANAGED_BY = "zdeploy";

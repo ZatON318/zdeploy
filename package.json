@@ -7,7 +7,10 @@
     "node": ">=24"
   },
   "scripts": {
-    "dev": "pnpm --filter @zdeploy/panel dev",
+    "dev": "pnpm --parallel --filter @zdeploy/panel --filter @zdeploy/worker dev",
+    "dev:panel": "pnpm --filter @zdeploy/panel dev",
+    "dev:worker": "pnpm --filter @zdeploy/worker dev",
+    "worker": "pnpm --filter @zdeploy/worker start",
     "build": "pnpm --filter @zdeploy/panel build",
     "start": "pnpm --filter @zdeploy/panel start",
     "typecheck": "pnpm -r typecheck",

@@ -1,5 +1,6 @@
 import { desc } from "drizzle-orm";
-import { Info, Plus, Server } from "lucide-react";
+import { Plus, Server } from "lucide-react";
+import Link from "next/link";
 
 import { Alert } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
@@ -9,6 +10,7 @@ import { EmptyState } from "@/components/ui/empty-state";
 import { PageHeader } from "@/components/ui/page-header";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { formatDate } from "@/lib/format";
+import { cn } from "@/lib/utils";
 
 import { getDb, servers, type Server as ServerRow } from "@zdeploy/db";
 import { ServerForm } from "./server-form";
@@ -38,21 +40,18 @@ export default async function ServersPage() {
         title="Servers"
         description="Nodes that run your containers. Each one joins the WireGuard mesh and dials the core."
         actions={
-          <button
-            type="button"
-            disabled
-            title="Agent onboarding arrives in milestone 1"
-            className={buttonVariants({ variant: "secondary" })}
-          >
+          <Link href="#add-server" className={cn(buttonVariants({ variant: "secondary" }))}>
             <Plus />
-            Generate install command
-          </button>
+            Add server
+          </Link>
         }
       />
 
       <Alert variant="info">
-        Adding a server now only reserves its record. The node agent, WireGuard onboarding and port
-        allocation arrive in milestone 1 — nothing is installed or opened on the machine yet.
+        Register the machine and point the core at its agent. The core generates a one-time bearer
+        token shown after you add the server; start{" "}
+        <code className="font-mono text-xs">zdeploy-agent</code> with it. Host ports bind to the
+        WireGuard address, or to 127.0.0.1 when no WG IP is set.
       </Alert>
 
       <div className="grid items-start gap-4 lg:grid-cols-[minmax(0,1fr)_360px]">
@@ -62,7 +61,7 @@ export default async function ServersPage() {
               <EmptyState
                 icon={Server}
                 title="No servers yet"
-                description="Register the machine that will run your containers. In M1 this creates a WarpScape peer and prints a one-line installer."
+                description="Register the machine that runs your containers, then start its agent with the generated token."
               />
             </CardContent>
           ) : (
@@ -71,6 +70,7 @@ export default async function ServersPage() {
                 <TableRow>
                   <TableHead>Name</TableHead>
                   <TableHead>Status</TableHead>
+                  <TableHead>Agent</TableHead>
                   <TableHead>WireGuard IP</TableHead>
                   <TableHead>Port range</TableHead>
                   <TableHead className="text-right">Added</TableHead>
@@ -91,6 +91,15 @@ export default async function ServersPage() {
                       </div>
                     </TableCell>
                     <TableCell>{statusBadge(server.status)}</TableCell>
+                    <TableCell>
+                      {server.agentUrl ? (
+                        <code className="rounded bg-white/[0.04] px-1.5 py-0.5 font-mono text-xs text-foreground">
+                          {server.agentUrl.replace(/^https?:\/\//, "")}
+                        </code>
+                      ) : (
+                        <span className="text-muted-foreground">not configured</span>
+                      )}
+                    </TableCell>
                     <TableCell>
                       {server.wgIp ? (
                         <code className="rounded bg-white/[0.04] px-1.5 py-0.5 font-mono text-xs text-foreground">
@@ -114,7 +123,7 @@ export default async function ServersPage() {
         </Card>
 
         <div className="space-y-4">
-          <Card>
+          <Card id="add-server" className="scroll-mt-6">
             <CardHeader>
               <CardTitle>Register a server</CardTitle>
             </CardHeader>
@@ -125,17 +134,19 @@ export default async function ServersPage() {
 
           <Card>
             <CardHeader>
-              <CardTitle>How onboarding will work</CardTitle>
+              <CardTitle>Agent model</CardTitle>
             </CardHeader>
             <CardContent className="space-y-3 text-sm text-muted-foreground">
-              <p className="flex gap-2">
-                <Info className="mt-0.5 size-4 shrink-0 text-indigo-300" />
-                The core asks WarpScape for a peer, the agent joins the mesh and registers itself
-                over the tunnel.
+              <p>
+                The agent exposes a small token-protected API. The core pushes deploy jobs to it
+                over WireGuard; nothing on the node listens publicly.
               </p>
               <p>
-                Install tokens are single-use and shown once. Reimaging a node means removing it here
-                and creating a fresh peer.
+                Tokens are encrypted at rest with <code className="font-mono text-xs">APP_SECRET</code>{" "}
+                and shown only once at creation.
+              </p>
+              <p>
+                WarpScape peer onboarding replaces manual URLs and tokens in milestone 2.
               </p>
             </CardContent>
           </Card>

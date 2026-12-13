@@ -21,15 +21,34 @@ export function ServerForm() {
       </div>
 
       <div className="space-y-1.5">
-        <Label htmlFor="wgIp">WireGuard IP (optional)</Label>
-        <Input id="wgIp" name="wgIp" placeholder="10.8.0.2" inputMode="numeric" />
+        <Label htmlFor="agentUrl">Agent URL</Label>
+        <Input
+          id="agentUrl"
+          name="agentUrl"
+          placeholder="http://10.8.0.5:7717"
+          inputMode="url"
+          required
+        />
         <p className="text-xs text-muted-foreground">
-          Leave empty to let WarpScape assign one during onboarding in M1.
+          Reachable from the core over WireGuard. The agent binds this address and only accepts the
+          generated bearer token.
+        </p>
+      </div>
+
+      <div className="space-y-1.5">
+        <Label htmlFor="wgIp">WireGuard IP (optional)</Label>
+        <Input id="wgIp" name="wgIp" placeholder="10.8.0.5" inputMode="numeric" />
+        <p className="text-xs text-muted-foreground">
+          Leave empty in local development; app ports are then bound to 127.0.0.1.
         </p>
       </div>
 
       {state.error ? <Alert variant="error">{state.error}</Alert> : null}
-      {state.success ? <Alert variant="success">{state.success}</Alert> : null}
+      {state.success ? (
+        <Alert variant="success">
+          <span className="whitespace-pre-wrap break-words font-mono text-xs">{state.success}</span>
+        </Alert>
+      ) : null}
 
       <Button type="submit" className="w-full" disabled={pending}>
         {pending ? "Adding…" : "Add server"}

@@ -38,6 +38,14 @@ export const serverCreateSchema = z.object({
     .trim()
     .min(2, "Server name must be at least 2 characters")
     .max(64, "Server name must be at most 64 characters"),
+  agentUrl: z
+    .string()
+    .trim()
+    .optional()
+    .transform((value) => (value && value.length > 0 ? value : undefined))
+    .refine((value) => value === undefined || /^https?:\/\/[^\s]+$/.test(value), {
+      message: "Agent URL must start with http:// or https://",
+    }),
   wgIp: z
     .string()
     .trim()
@@ -48,7 +56,34 @@ export const serverCreateSchema = z.object({
     }),
 });
 
+export const serviceCreateSchema = z.object({
+  name: z
+    .string()
+    .trim()
+    .min(2, "Service name must be at least 2 characters")
+    .max(64, "Service name must be at most 64 characters"),
+  environmentId: z.uuid("Choose an environment"),
+  serverId: z.uuid("Choose a server"),
+  repoUrl: z
+    .string()
+    .trim()
+    .min(1, "Repository URL is required")
+    .refine((value) => /^(https?:\/\/|git@|ssh:\/\/|file:\/\/)/.test(value), {
+      message: "Enter an http(s), git@, ssh:// or file:// repository URL",
+    }),
+  branch: z.string().trim().min(1, "Branch is required").max(120).default("main"),
+  dockerfile: z.string().trim().min(1).max(255).default("Dockerfile"),
+  context: z.string().trim().min(1).max(255).default("."),
+  internalPort: z.coerce
+    .number()
+    .int("Port must be an integer")
+    .min(1, "Port must be between 1 and 65535")
+    .max(65535, "Port must be between 1 and 65535")
+    .default(80),
+});
+
 export type SetupInput = z.infer<typeof setupSchema>;
 export type LoginInput = z.infer<typeof loginSchema>;
 export type ProjectCreateInput = z.infer<typeof projectCreateSchema>;
 export type ServerCreateInput = z.infer<typeof serverCreateSchema>;
+export type ServiceCreateInput = z.infer<typeof serviceCreateSchema>;
