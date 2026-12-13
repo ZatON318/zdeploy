@@ -17,7 +17,7 @@ const nextConfig: NextConfig = {
   output: standalone ? "standalone" : undefined,
   outputFileTracingRoot: standalone ? repoRoot : undefined,
   serverExternalPackages: ["@node-rs/argon2", "postgres"],
-  transpilePackages: ["@zdeploy/db", "@zdeploy/shared"],
+  transpilePackages: ["@zdeploy/db", "@zdeploy/edge", "@zdeploy/shared"],
 };
 
 export default nextConfig;

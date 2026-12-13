@@ -6,7 +6,7 @@ import { getDb } from "@zdeploy/db";
 
 import { processNextDeployment } from "./deploy";
 import { DATA_DIR } from "./env";
-import { heartbeatServers, reconcileDrift } from "./heartbeat";
+import { heartbeatServers, reconcileDrift, reconcileEdge } from "./heartbeat";
 
 function log(message: string): void {
   console.log(`[worker ${new Date().toISOString()}] ${message}`);
@@ -48,6 +48,12 @@ async function main(): Promise<void> {
   };
   setTimeout(drift, 10_000);
   setInterval(drift, 60_000);
+
+  const edge = () => {
+    reconcileEdge().catch((error) => console.error("[worker] edge reconcile failed:", error));
+  };
+  setTimeout(edge, 15_000);
+  setInterval(edge, 60_000);
 
   log("watching for queued deployments");
 }

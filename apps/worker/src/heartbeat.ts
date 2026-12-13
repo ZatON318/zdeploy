@@ -1,6 +1,7 @@
 import { and, eq, isNotNull } from "drizzle-orm";
 
 import { getDb, servers, services } from "@zdeploy/db";
+import { pushEdgeConfig } from "@zdeploy/edge";
 
 import { agentHealth, listAgentContainers } from "./agent";
 import { decryptSecret } from "./crypto";
@@ -76,5 +77,20 @@ export async function reconcileDrift(): Promise<void> {
         }`,
       );
     }
+  }
+}
+
+/** Re-pushes the desired route set so a restarted edge heals itself. */
+export async function reconcileEdge(): Promise<void> {
+  const result = await pushEdgeConfig();
+
+  if (result.skipped) return;
+  if (!result.ok) {
+    console.warn(`[worker] edge reconcile failed: ${result.error ?? "unknown error"}`);
+    return;
+  }
+
+  if (result.warnings.length > 0) {
+    console.warn(`[worker] edge reconcile warnings: ${result.warnings.join("; ")}`);
   }
 }

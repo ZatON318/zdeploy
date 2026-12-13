@@ -8,6 +8,7 @@ import { redirect } from "next/navigation";
 
 import {
   deployments,
+  domains,
   environments,
   getDb,
   portAllocations,
@@ -15,7 +16,13 @@ import {
   servers,
   services,
 } from "@zdeploy/db";
-import { serviceCreateSchema, slugify } from "@zdeploy/shared";
+import {
+  domainCreateSchema,
+  serviceConfigSchema,
+  serviceCreateSchema,
+  slugify,
+} from "@zdeploy/shared";
+import { pushEdgeConfig } from "@zdeploy/edge";
 
 import { requireUser } from "@/lib/auth/session";
 import { readField, type FormState } from "@/lib/form";
@@ -206,4 +213,89 @@ export async function deployAction(formData: FormData): Promise<void> {
 
   revalidatePath("/dashboard");
   redirect(`/deployments/${deployment.id}`);
+}
+
+export async function createDomainAction(
+  _previous: FormState,
+  formData: FormData,
+): Promise<FormState> {
+  await requireUser();
+
+  const parsed = domainCreateSchema.safeParse({
+    serviceId: readField(formData, "serviceId"),
+    host: readField(formData, "host"),
+    tls: readField(formData, "tls") || "letsencrypt",
+  });
+
+  if (!parsed.success) {
+    return { error: firstIssue(parsed.error) };
+  }
+
+  const db = getDb();
+  const [service] = await db
+    .select()
+    .from(services)
+    .where(eq(services.id, parsed.data.serviceId))
+    .limit(1);
+
+  if (!service) return { error: "Service not found" };
+
+  const config = serviceConfigSchema.safeParse(service.config);
+  const internalPort = config.success ? config.data.internalPort : 80;
+
+  try {
+    await db.insert(domains).values({
+      id: randomUUID(),
+      serviceId: service.id,
+      host: parsed.data.host,
+      port: internalPort,
+      tls: parsed.data.tls,
+    });
+  } catch (error) {
+    if (isUniqueViolation(error)) {
+      return { error: "That hostname is already assigned to a service." };
+    }
+    throw error;
+  }
+
+  const sync = await pushEdgeConfig();
+
+  const projectSlug = readField(formData, "projectSlug");
+  const serviceSlug = readField(formData, "serviceSlug");
+  if (projectSlug && serviceSlug) {
+    revalidatePath(`/projects/${projectSlug}/services/${serviceSlug}`);
+  }
+  revalidatePath("/edge");
+
+  if (sync.skipped) {
+    return { success: "Domain added. Register an edge to publish it." };
+  }
+  if (!sync.ok) {
+    return { success: `Domain added, but the edge sync failed: ${sync.error ?? "unknown error"}` };
+  }
+
+  const warnings =
+    sync.warnings.length > 0 ? ` Warnings: ${sync.warnings.join("; ")}` : "";
+  return { success: `Domain added and routes applied.${warnings}` };
+}
+
+export async function deleteDomainAction(formData: FormData): Promise<void> {
+  await requireUser();
+
+  const domainId = readField(formData, "domainId");
+  if (!domainId) throw new UserError("Missing domain ID");
+
+  await getDb().delete(domains).where(eq(domains.id, domainId));
+
+  const sync = await pushEdgeConfig();
+  if (!sync.ok && !sync.skipped) {
+    console.warn(`[panel] edge sync after domain delete failed: ${sync.error}`);
+  }
+
+  const projectSlug = readField(formData, "projectSlug");
+  const serviceSlug = readField(formData, "serviceSlug");
+  if (projectSlug && serviceSlug) {
+    revalidatePath(`/projects/${projectSlug}/services/${serviceSlug}`);
+  }
+  revalidatePath("/edge");
 }

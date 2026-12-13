@@ -1,9 +1,8 @@
 # Deploying ZDeploy
 
-> **Status: M1.** The core and the node agent are deployable today. The edge
-> proxy is designed but **not implemented yet** (M2). The proxy section below
-> describes the target architecture and what is already in place; it is not a
-> working installer.
+> **Status: M2 (partial).** The core, the node agent and the edge proxy are
+> deployable. WarpScape peer auto-onboarding is still manual; compose services,
+> databases and backups are not implemented yet.
 
 ## Contents
 
@@ -11,7 +10,7 @@
 2. [Host roles and requirements](#2-host-roles-and-requirements)
 3. [Deploy the core](#3-deploy-the-core)
 4. [Deploy a node (agent)](#4-deploy-a-node-agent)
-5. [Edge proxy (planned, M2)](#5-edge-proxy-planned-m2)
+5. [Deploy the edge proxy](#5-deploy-the-edge-proxy)
 6. [WarpScape integration](#6-warpscape-integration)
 7. [Ports and firewall](#7-ports-and-firewall)
 8. [Configuration reference](#8-configuration-reference)
@@ -23,38 +22,34 @@
 ## 1. Architecture
 
 ```
-                    Browser
-                       │  LAN / VPN (today)
-                       │  80/443      (M2, via edge)
-                       ▼
-        ┌──────────────────────────────┐
-        │  Core host (no public IP)    │
-        │                              │
-        │  panel  :3000                │
-        │  worker (outbound only)      │
-        │  Postgres 127.0.0.1:55432    │
-        └──────────────┬───────────────┘
-                       │ HTTP (agent API, M1)
-                       │ WireGuard mesh (M2)
-                       ▼
-        ┌──────────────────────────────┐
-        │  Node (Linux + Docker)       │
-        │  zdeploy-agent  :7717        │
-        │  app slots      10.8.0.x:2xxxx│
-        └──────────────────────────────┘
+                              Browser
+                                 │ 80/443
+                                 ▼
+               ┌──────────────────────────────────┐
+               │ VPS (public IP)                  │
+               │   edge: nginx + certbot :80/443  │
+               │   edge API :8443 (core only)     │
+               └───────────────┬──────────────────┘
+                               │ WireGuard 10.8.0.0/24
+             ┌─────────────────┴─────────────────┐
+             ▼                                   ▼
+  ┌──────────────────────────┐       ┌──────────────────────────┐
+  │ Core host (no public IP) │       │ Node (Linux + Docker)    │
+  │ panel :3000              │       │ agent :7717              │
+  │ worker, Postgres         │       │ app slots 10.8.0.x:2xxxx │
+  └──────────────────────────┘       └──────────────────────────┘
 ```
 
 Three components:
 
 | Component | What it is | Status |
 | --- | --- | --- |
-| **Core** | Next.js panel + deploy worker + Postgres | Ready (M1) |
-| **Node agent** | Go binary that builds and runs containers on a node | Ready (M1) |
-| **Edge proxy** | nginx on a public VPS; routes domains to apps over WireGuard | Planned (M2) |
+| **Core** | Next.js panel + deploy worker + Postgres | Ready |
+| **Node agent** | Go binary/container that builds and runs containers on a node | Ready |
+| **Edge proxy** | nginx + certbot on a public VPS; routes pushed by the core | Ready |
 
-The core never needs a public IP. Today you reach it over the LAN or a VPN.
-In M2 the edge will publish selected routes (including the panel itself) on the
-VPS.
+The core never needs a public IP. The edge publishes selected routes (including
+the panel itself) on the VPS and forwards to `10.8.0.x` over WireGuard.
 
 ---
 
@@ -64,11 +59,11 @@ VPS.
 
 - Linux recommended (Ubuntu/Debian, 2 vCPU / 2 GB RAM minimum; builds happen on
   nodes, not here).
-- Node.js **24+**, pnpm **12+**, git.
-- Docker Engine + Compose plugin (only used for Postgres in M1).
+- Docker Engine + Compose plugin (compose deployment).
+- For a manual install instead of compose: Node.js **24+**, pnpm **12+**, git.
 - Inbound: only the panel port from your LAN/VPN (or nothing, if you access it
   via an SSH tunnel).
-- Outbound: HTTP(S) to nodes, git hosts and (later) the VPS.
+- Outbound: HTTP(S) to nodes, git hosts and the VPS.
 
 ### Node
 
@@ -78,7 +73,7 @@ VPS.
   address).
 - No other inbound ports. Published app ports bind to the WireGuard address.
 
-### VPS (M2)
+### VPS
 
 - Public IPv4, WireGuard hub (WarpScape), ports 80/443 free or an existing
   proxy you intend to keep.
@@ -88,10 +83,76 @@ VPS.
 
 ## 3. Deploy the core
 
-These steps assume `/opt/zdeploy` and a dedicated `zdeploy` user. Adjust paths
-to taste; nothing depends on them.
+### 3.1 Single-host compose (recommended)
 
-### 3.1 Prepare the host
+Everything needed for a single machine is in `docker-compose.deploy.yml`:
+Postgres, database migrations, panel, worker and a node agent. It works on
+Linux and Docker Desktop and does not require host networking.
+
+```bash
+git clone <your-repository-url> /opt/zdeploy
+cd /opt/zdeploy
+
+cp .env.example .env
+chmod 600 .env
+```
+
+Set at minimum:
+
+```ini
+APP_SECRET=<openssl rand -hex 32>
+LOCAL_AGENT_TOKEN=<openssl rand -hex 32>
+POSTGRES_PASSWORD=<strong password>
+# Optional: bind app ports to the WireGuard address
+LOCAL_AGENT_WG_IP=10.8.0.5
+```
+
+Start it:
+
+```bash
+docker compose -f docker-compose.deploy.yml up -d --build
+```
+
+What the stack does:
+
+| Service | Purpose |
+| --- | --- |
+| `postgres` | Database; published on `127.0.0.1:55432` only |
+| `migrate` | One-shot `drizzle-kit migrate`; blocks panel/worker until done |
+| `panel` | Next.js console; published on `${PANEL_PORT:-3000}` |
+| `worker` | Deploy queue, logs, heartbeat, edge sync |
+| `agent` | Node agent on the compose network, Docker socket mounted |
+
+The panel reads `LOCAL_AGENT_*` at boot and registers a **Local** server
+automatically, so no token copying is needed. `LOCAL_AGENT_WG_IP` decides where
+app containers publish their ports (unset means `127.0.0.1`).
+
+Open `http://<core-host>:3000`, create the owner account and deploy a service.
+
+Useful commands:
+
+```bash
+docker compose -f docker-compose.deploy.yml ps
+docker compose -f docker-compose.deploy.yml logs -f panel worker
+docker compose -f docker-compose.deploy.yml pull   # after changing images
+docker compose -f docker-compose.deploy.yml up -d --build
+```
+
+Migrations run automatically on every `up`. Data lives in the
+`zdeploy-postgres-data` and `zdeploy-data` volumes.
+
+> The compose agent runs in a container with the Docker socket mounted, so the
+> Docker socket is root-equivalent. The agent's port preflight runs inside its
+> container; the actual bind is enforced by Docker, and a conflicting host port
+> fails the deployment instead of being reused.
+
+### 3.2 Manual install (advanced)
+
+The following steps are for hosts where compose is not an option. They assume
+`/opt/zdeploy` and a dedicated `zdeploy` user. Adjust paths to taste; nothing
+depends on them.
+
+#### 3.2.1 Prepare the host
 
 ```bash
 sudo useradd --system --create-home --shell /bin/bash zdeploy
@@ -112,7 +173,7 @@ sudo npm install -g pnpm@12
 
 Verify: `node -v` (≥24), `pnpm -v` (≥12), `docker compose version`.
 
-### 3.2 Get the code
+#### 3.2.2 Get the code
 
 ```bash
 sudo -iu zdeploy
@@ -121,7 +182,7 @@ git clone <your-repository-url> .
 # or copy the working tree if the repository is still local
 ```
 
-### 3.3 Configure environment
+#### 3.2.3 Configure environment
 
 ```bash
 cp .env.example .env
@@ -148,7 +209,7 @@ registered again — back it up with the database.
 If you expose the panel over HTTPS (temporary reverse proxy or the M2 edge), set
 `APP_URL` to the `https://` URL so the session cookie is marked `Secure`.
 
-### 3.4 Start Postgres
+#### 3.2.4 Start Postgres
 
 The dev compose file binds Postgres to `127.0.0.1:55432` so it cannot collide
 with an existing Postgres on `5432`.
@@ -163,7 +224,7 @@ For production, change the Postgres password in both `docker-compose.yml` and
 `DATABASE_URL`. The container uses the named volume
 `zdeploy-postgres-data`; it is safe to recreate the container.
 
-### 3.5 Install, migrate, build
+#### 3.2.5 Install, migrate, build
 
 ```bash
 pnpm install --frozen-lockfile
@@ -174,7 +235,7 @@ pnpm build
 `pnpm db:migrate` applies the generated SQL in `packages/db/drizzle/`. Run it on
 every upgrade.
 
-### 3.6 Run the core
+#### 3.2.6 Run the core
 
 The core is two processes sharing the same database:
 
@@ -241,7 +302,7 @@ sudo systemctl enable --now zdeploy-panel zdeploy-worker
 sudo systemctl status zdeploy-panel --no-pager
 ```
 
-### 3.7 First login
+#### 3.2.7 First login
 
 Open `APP_URL` (default `http://<core-host>:3000`). With an empty database the
 panel redirects to `/setup`, where you create the owner account. There is no
@@ -254,7 +315,7 @@ ssh -L 3000:127.0.0.1:3000 zdeploy@core-host
 # then open http://localhost:3000
 ```
 
-### 3.8 Data and backups
+#### 3.2.8 Data and backups
 
 | Data | Location |
 | --- | --- |
@@ -269,7 +330,7 @@ docker exec zdeploy-postgres pg_dump -U zdeploy zdeploy > zdeploy-$(date +%F).sq
 sudo tar czf zdeploy-data-$(date +%F).tar.gz /var/lib/zdeploy
 ```
 
-### 3.9 Upgrades
+#### 3.2.9 Upgrades
 
 ```bash
 cd /opt/zdeploy
@@ -288,7 +349,8 @@ restart is marked `failed` and can be retried from the service page.
 ## 4. Deploy a node (agent)
 
 The node runs the Go agent. It needs Docker and git; it does not need Node,
-pnpm or Postgres.
+pnpm or Postgres. Skip this section for the single-host compose stack — it
+already includes an agent. Use it for additional nodes.
 
 ### 4.1 Install prerequisites
 
@@ -443,66 +505,106 @@ Running containers are unaffected; only the API process restarts.
 
 ---
 
-## 5. Edge proxy (planned, M2)
+## 5. Deploy the edge proxy
 
-> **Not implemented.** There is no `zdeploy-edge` binary, container or installer
-> yet. Do not deploy this section as-is.
+The edge is a Go binary (`apps/edge`) running with nginx and certbot in a
+container on the VPS. The core pushes a complete route snapshot; the edge renders
+nginx, tests it, reloads, and keeps the last good config when the core is
+unreachable.
 
-### 5.1 What it will do
-
-The edge is the public face of the stack. It runs on a VPS with a public IP,
-terminates TLS, and forwards HTTP(S), TCP and UDP to backends reachable over
-WireGuard (`10.8.0.x`). It also exposes the panel and receives git webhooks for
-the core — the only two routes the core needs from the internet.
-
-The core remains the source of truth. It pushes a complete desired-state
-snapshot:
-
-```
-{ revision, httpRoutes: [{ domain, upstream, tls, redirectToHttps }],
-  streamRoutes: [{ protocol, publicPort, upstream }] }
-```
-
-The edge renders nginx config, runs `nginx -t`, reloads atomically and keeps the
-last known-good config if the core is unreachable. Unknown hosts get `444`; the
-edge never falls through to another vhost.
-
-### 5.2 Deployment modes
-
-The M2 installer will detect what already owns ports 80/443 and pick a mode:
-
-| Mode | When | Behaviour |
+| Mode | Ports | TLS |
 | --- | --- | --- |
-| **Dedicated** | 80/443 free | Isolated nginx + ACME; the edge owns TLS |
-| **Behind proxy** | Existing nginx/Caddy/Traefik owns 80/443 | Edge listens on `127.0.0.1:8080`; the existing proxy terminates TLS and forwards |
-| **Attach** (M3) | You want to keep system nginx | One include file is added to the system nginx; the edge reloads it |
+| **dedicated** | 80 / 443 | Let's Encrypt via certbot; the edge owns certificates |
+| **behind-proxy** | 127.0.0.1:8080 | Your existing proxy terminates TLS; the edge serves HTTP |
 
-The dedicated mode is the target for a clean VPS. Behind-proxy mode is the
-compatibility path: ZDeploy loses ACME control, so the UI will show
-`TLS: external` and wildcard preview deployments will require your proxy's DNS
-setup.
+The edge API listens on `8443` and is bearer-token protected. It only needs to be
+reachable from the core, not from the internet.
 
-### 5.3 What exists today
+### 5.1 Prerequisites
 
-`install/detect.sh` — a read-only preflight that reports port ownership, known
-proxies, Docker availability and whether `10.8.0.0/24` already collides on the
-host:
+- VPS with Docker Engine and the Compose plugin.
+- Public IPv4 and DNS control for the domains you will route.
+- WireGuard hub (WarpScape) with the core and nodes as peers, and app backends
+  reachable at `10.8.0.x:port`.
+- Ports 80/443 free (dedicated) or an existing proxy (behind-proxy).
+- Run `sudo bash install/detect.sh` to confirm what owns 80/443.
+
+### 5.2 Register the edge
+
+1. In the panel open **Edge → Register edge**.
+2. Name it, set the API URL (for example `http://203.0.113.10:8443`) and the ACME
+   email used for Let's Encrypt.
+3. Copy the generated token — it is shown once.
+
+The token is stored encrypted in the core and used for every config push.
+
+### 5.3 Start the edge on the VPS
 
 ```bash
-sudo bash install/detect.sh
-sudo bash install/detect.sh --json
+git clone <your-repository-url> /opt/zdeploy-edge
+cd /opt/zdeploy-edge
+
+cp .env.edge.example .env.edge
+chmod 600 .env.edge
+# EDGE_TOKEN=<token from the panel>
+# EDGE_EMAIL=ops@example.com
+
+docker compose --env-file .env.edge -f docker-compose.edge.yml up -d --build
+docker compose --env-file .env.edge -f docker-compose.edge.yml logs -f edge
 ```
 
-It is safe to run now; it changes nothing. It will be the first step of the edge
-installer.
+- **Dedicated mode** (default): `EDGE_MODE=dedicated`. The edge binds 80/443,
+  serves ACME challenges from its webroot, requests certificates with certbot and
+  reloads nginx. Ports must be free.
+- **Behind-proxy mode**: `EDGE_MODE=behind-proxy`. The edge listens on
+  `127.0.0.1:8080` over HTTP. If your existing proxy is itself a container, set
+  `EDGE_HTTP_BIND=0.0.0.0` so it is reachable on the Docker network. TLS and ACME
+  stay with the existing proxy.
+- The API address is controlled by `EDGE_API_ADDR` (default `0.0.0.0:8443`).
+  Firewall it to the core's WireGuard address.
 
-### 5.4 Interim manual setup
+The edge compose file uses host networking, which lets nginx own 80/443 and see
+real client addresses. It is intended for a Linux VPS; on Docker Desktop use
+published ports and `behind-proxy` for local testing.
 
-Until the edge exists, you can front individual backends with a normal nginx on
-the VPS if those backends are already reachable over the WarpScape mesh:
+### 5.4 Add domains
+
+1. Open a service and use **Domains → Add domain**: hostname plus TLS mode.
+2. The core builds the desired route set and pushes it to the edge.
+3. The edge renders nginx, runs `nginx -t`, reloads atomically and reports the
+   applied revision plus any warnings.
+4. Point the domain's DNS A/AAAA record at the VPS.
+
+TLS modes:
+
+- **Let's Encrypt** — HTTP-01 via certbot; requires port 80 and public DNS. The
+  edge renews certificates every 12 hours and reloads nginx.
+- **External TLS** — the edge does not manage certificates. Mount a certificate
+  at `/etc/letsencrypt/live/<domain>/fullchain.pem` and
+  `privkey.pem`, or terminate TLS in the existing proxy (behind-proxy mode).
+- **HTTP only** — no redirect, no certificate.
+
+Routes target the service's active blue/green port. After a deploy the worker
+re-pushes the config, so traffic switches to the new slot without editing nginx.
+
+### 5.5 Operations
+
+- Logs: `docker compose --env-file .env.edge -f docker-compose.edge.yml logs -f edge`
+- Health: `curl -H "Authorization: Bearer <token>" http://<vps>:8443/v1/health`
+- Status: the same URL under `/v1/status` lists the revision, certificates and
+  warnings.
+- State lives in the `zdeploy-edge-data` volume (nginx config, revision, ACME
+  webroot) and `zdeploy-letsencrypt` (certificates).
+- Unconfigured hostnames get `444`; the edge never falls through to another
+  vhost.
+- If the core is unreachable, the edge keeps serving the last applied config.
+
+### 5.6 Manual fallback
+
+For a single route without the edge agent, a normal nginx on the VPS can proxy to
+a backend that is already reachable over WireGuard:
 
 ```nginx
-# /etc/nginx/sites-enabled/demo.conf
 server {
     listen 80;
     server_name demo.example.com;
@@ -516,24 +618,11 @@ server {
 }
 ```
 
-This is manual on purpose: ZDeploy does not manage this config, does not issue
-certificates for it, and will not reconcile it. It is only a stopgap to verify
-that the mesh path works before M2.
-
-### 5.5 Planned VPS prerequisites
-
-- Public IPv4 and DNS control for the domains you will route.
-- WireGuard hub running (WarpScape) with the core and nodes as peers.
-- Ports 80/443 reachable (or an existing proxy, per 5.2).
-- Outbound access to the core's agent/edge API over the tunnel.
-- ACME: HTTP-01 works for individual hosts; wildcard certificates require
-  DNS-01 provider credentials in the panel.
-
----
+This is manual: ZDeploy does not manage the config or issue certificates for it.
 
 ## 6. WarpScape integration
 
-### Today (M1)
+### Today
 
 WarpScape is not called by ZDeploy. The workflow is manual:
 
@@ -548,7 +637,7 @@ The core only uses the agent URL. If the tunnel is up, everything works the same
 as a LAN deployment. Avoid using WarpScape's DNAT port forwards for app traffic
 that the edge will route; the edge dials `10.8.0.x:port` directly.
 
-### Planned (M2)
+### Planned
 
 WarpScape gets an API-key-authenticated namespace:
 
@@ -569,13 +658,14 @@ let the agent register itself — no manual WG IP or token copying.
 
 | Port | Component | Exposure |
 | --- | --- | --- |
-| `3000/tcp` | Panel | LAN/VPN; later the edge route |
-| `55432/tcp` | Postgres | Loopback only |
-| `7717/tcp` | Node agent | WireGuard / core only |
+| `3000/tcp` | Panel (`PANEL_PORT`) | LAN/VPN; later via the edge |
+| `55432/tcp` | Postgres (host publish) | Loopback only |
+| `7717/tcp` | Node agent | Compose network or WireGuard / core only |
+| `8443/tcp` | Edge API | Core only (firewall it) |
 | `20000-29999/tcp` | App slots | Node's WireGuard address only |
 | `51820/udp` | WireGuard (WarpScape) | Public on the VPS |
-| `80`, `443` | Edge (M2) | Public on the VPS |
-| `30000-30999` | Edge stream routes (M2) | Public on the VPS |
+| `80`, `443` | Edge | Public on the VPS |
+| `30000-30999` | Reserved for edge stream routes | Public on the VPS (not exposed in the UI yet) |
 
 The worker makes outbound connections only.
 
@@ -600,9 +690,15 @@ Variables live in `/opt/zdeploy/.env` (or the systemd `EnvironmentFile`).
 | --- | --- | --- | --- |
 | `DATABASE_URL` | yes | — | Postgres connection string |
 | `APP_URL` | recommended | `http://localhost:3000` | Public panel URL; `https://` enables secure cookies |
-| `APP_SECRET` | yes | — | Encrypts agent tokens (32+ random bytes) |
+| `APP_SECRET` | yes | — | Encrypts agent and edge tokens (32+ random bytes) |
 | `ZDEPLOY_DATA_DIR` | no | `<repo>/.data` | Deployment logs |
 | `ZDEPLOY_TOKEN` | agent only | — | Bearer token for the node agent |
+| `LOCAL_AGENT_TOKEN` | compose | — | Shared by the bundled agent and panel |
+| `LOCAL_AGENT_URL` | no | `http://127.0.0.1:7717` | Manual panel/worker → agent URL |
+| `LOCAL_AGENT_WG_IP` | no | — | Bind app ports to this address |
+| `PANEL_PORT` | no | `3000` | Host port published by compose |
+| `POSTGRES_PASSWORD` | compose | `zdeploy` | Change it on a real deployment |
+| `POSTGRES_PORT` | no | `55432` | Loopback port for Postgres |
 
 Agent flags:
 
@@ -611,6 +707,16 @@ Agent flags:
 | `--addr` | `127.0.0.1:7717` | Listen address; use the WG IP on nodes |
 | `--token` | `$ZDEPLOY_TOKEN` | Bearer token |
 | `--version` | — | Print version and exit |
+
+Edge variables (`.env.edge`):
+
+| Variable | Required | Default | Purpose |
+| --- | --- | --- | --- |
+| `EDGE_TOKEN` | yes | — | Token generated when registering the edge |
+| `EDGE_MODE` | no | `dedicated` | `dedicated` or `behind-proxy` |
+| `EDGE_EMAIL` | dedicated | — | Let's Encrypt account email |
+| `EDGE_API_ADDR` | no | `0.0.0.0:8443` | API listen address |
+| `EDGE_HTTP_BIND` | no | `127.0.0.1` (behind-proxy) | HTTP bind address |
 
 ---
 
@@ -646,19 +752,51 @@ Agent flags:
 - Set `APP_URL=https://...` so the cookie is secure. If you access over plain
   HTTP while `APP_URL` is https, the browser will not send the cookie.
 
-**Edge (M2) port conflicts**
+**Panel unreachable in the compose stack**
+- `docker compose -f docker-compose.deploy.yml ps` and check `PANEL_PORT`.
+- The panel binds `0.0.0.0:3000` inside the container; compose publishes it.
+- Check `docker compose ... logs panel` for database connection errors.
+
+**Edge sync fails**
+- From the core host: `curl -H "Authorization: Bearer <token>" http://<edge>:8443/v1/health`.
+- Ensure port 8443 is reachable and firewalled to the core only.
+- Check `docker compose --env-file .env.edge -f docker-compose.edge.yml logs edge`.
+- The Edge page shows the last sync error and the edge `/v1/status` returns
+  warnings and applied revision.
+
+**Certificates are not issued**
+- Let's Encrypt requires public DNS pointing at the VPS, port 80 reachable, and
+  `EDGE_EMAIL` set.
+- Check the edge logs and `/v1/status`; the route stays on HTTP while issuance
+  fails.
+- Rate limits are per domain; repeated failed attempts can lock issuance for a
+  while.
+
+**Edge returns 444 in a browser**
+- The `Host` header does not match any configured domain, or the domain was not
+  pushed. Add it on the service page and press **Sync routes** on the Edge page.
+
+**Edge port conflicts**
 - Run `install/detect.sh` before installing. ZDeploy never stops an unknown
   process holding 80/443.
+- In behind-proxy mode the edge listens on 127.0.0.1:8080 by default; set
+  `EDGE_HTTP_BIND=0.0.0.0` if the existing proxy is a container.
 
 ---
 
 ## 10. Current limitations
 
-- No edge proxy yet; public routing, ACME and webhooks are M2.
-- No automatic WarpScape peer onboarding yet.
+- WarpScape peer auto-onboarding is not implemented; peers and WG IPs are manual.
+- The edge has no attach mode (system nginx) yet; dedicated and behind-proxy are
+  supported.
+- Raw TCP/UDP edge routes exist in the edge protocol but are not exposed in the
+  UI; WarpScape DNAT forwards remain the manual option.
+- Behind-proxy mode does not manage certificates.
 - Agent tokens are shown once; there is no rotate button yet.
 - Servers and services cannot be deleted from the UI yet (database-level only).
 - Git sources are anonymous HTTPS or local file URLs; no deploy keys.
+- The compose agent runs with the Docker socket mounted and its port preflight
+  runs inside the container; Docker enforces the actual host bind.
 - One worker process; no queue sharding. Deployments run one at a time.
 - Logs are local files; no log shipping or retention policy.
 - No backups UI, compose services, databases or preview environments (M3).

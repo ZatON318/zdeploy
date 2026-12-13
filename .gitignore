@@ -8,6 +8,7 @@ build/
 .env
 .env.*
 !.env.example
+!.env.edge.example
 .DS_Store
 Thumbs.db
 coverage/
@@ -15,4 +16,6 @@ coverage/
 .vercel/
 .data/
 apps/agent/bin/
+apps/edge/edge.exe
 apps/panel/AGENTS.md
+.env.edge

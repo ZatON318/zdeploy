@@ -1,0 +1,113 @@
+name: zdeploy
+
+# Single-host deployment: core (panel, worker, Postgres) plus the node agent.
+#
+#   cp .env.example .env
+#   # set APP_SECRET and LOCAL_AGENT_TOKEN (openssl rand -hex 32)
+#   docker compose -f docker-compose.deploy.yml up -d --build
+#
+# The panel is published on PANEL_PORT (default 3000). The agent stays on the
+# compose network; app containers publish their ports on the host through the
+# Docker daemon, which is why the agent mounts the Docker socket.
+
+services:
+  postgres:
+    image: postgres:17-alpine
+    container_name: zdeploy-postgres
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: zdeploy
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-zdeploy}
+      POSTGRES_DB: zdeploy
+    ports:
+      - "127.0.0.1:${POSTGRES_PORT:-55432}:5432"
+    volumes:
+      - zdeploy-postgres-data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U zdeploy -d zdeploy"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+
+  migrate:
+    build:
+      context: .
+      dockerfile: Dockerfile.core
+      target: worker
+    image: zdeploy/worker:dev
+    container_name: zdeploy-migrate
+    restart: "no"
+    depends_on:
+      postgres:
+        condition: service_healthy
+    env_file:
+      - .env
+    environment:
+      DATABASE_URL: postgres://zdeploy:${POSTGRES_PASSWORD:-zdeploy}@postgres:5432/zdeploy
+    command: ["pnpm", "--filter", "@zdeploy/db", "migrate"]
+
+  panel:
+    build:
+      context: .
+      dockerfile: Dockerfile.core
+      target: panel
+    image: zdeploy/panel:dev
+    container_name: zdeploy-panel
+    restart: unless-stopped
+    depends_on:
+      postgres:
+        condition: service_healthy
+      migrate:
+        condition: service_completed_successfully
+    ports:
+      - "${PANEL_PORT:-3000}:3000"
+    env_file:
+      - .env
+    environment:
+      DATABASE_URL: postgres://zdeploy:${POSTGRES_PASSWORD:-zdeploy}@postgres:5432/zdeploy
+      ZDEPLOY_DATA_DIR: /var/lib/zdeploy
+      LOCAL_AGENT_URL: http://agent:7717
+      LOCAL_AGENT_TOKEN: ${LOCAL_AGENT_TOKEN:?set LOCAL_AGENT_TOKEN in .env}
+      LOCAL_AGENT_WG_IP: ${LOCAL_AGENT_WG_IP:-}
+    volumes:
+      - zdeploy-data:/var/lib/zdeploy:ro
+
+  worker:
+    build:
+      context: .
+      dockerfile: Dockerfile.core
+      target: worker
+    image: zdeploy/worker:dev
+    container_name: zdeploy-worker
+    restart: unless-stopped
+    depends_on:
+      postgres:
+        condition: service_healthy
+      migrate:
+        condition: service_completed_successfully
+    env_file:
+      - .env
+    environment:
+      DATABASE_URL: postgres://zdeploy:${POSTGRES_PASSWORD:-zdeploy}@postgres:5432/zdeploy
+      ZDEPLOY_DATA_DIR: /var/lib/zdeploy
+    volumes:
+      - zdeploy-data:/var/lib/zdeploy
+
+  agent:
+    build:
+      context: .
+      dockerfile: apps/agent/Dockerfile
+    image: zdeploy/agent:dev
+    container_name: zdeploy-agent
+    restart: unless-stopped
+    environment:
+      ZDEPLOY_TOKEN: ${LOCAL_AGENT_TOKEN:?set LOCAL_AGENT_TOKEN in .env}
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock
+    command: ["--addr", "0.0.0.0:7717"]
+
+volumes:
+  zdeploy-postgres-data:
+    name: zdeploy-postgres-data
+  zdeploy-data:
+    name: zdeploy-data

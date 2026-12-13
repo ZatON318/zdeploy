@@ -87,3 +87,45 @@ export type LoginInput = z.infer<typeof loginSchema>;
 export type ProjectCreateInput = z.infer<typeof projectCreateSchema>;
 export type ServerCreateInput = z.infer<typeof serverCreateSchema>;
 export type ServiceCreateInput = z.infer<typeof serviceCreateSchema>;
+
+export const edgeCreateSchema = z.object({
+  name: z
+    .string()
+    .trim()
+    .min(2, "Edge name must be at least 2 characters")
+    .max(64, "Edge name must be at most 64 characters"),
+  agentUrl: z
+    .string()
+    .trim()
+    .min(1, "Edge URL is required")
+    .refine((value) => /^https?:\/\/[^\s]+$/.test(value), {
+      message: "Edge URL must start with http:// or https://",
+    }),
+  acmeEmail: z
+    .string()
+    .trim()
+    .optional()
+    .transform((value) => (value && value.length > 0 ? value : undefined))
+    .refine((value) => value === undefined || z.email().safeParse(value).success, {
+      message: "Enter a valid ACME email address",
+    }),
+});
+
+export const domainCreateSchema = z.object({
+  serviceId: z.uuid(),
+  host: z
+    .string()
+    .trim()
+    .toLowerCase()
+    .min(3, "Hostname is too short")
+    .max(253, "Hostname is too long")
+    .refine(
+      (value) =>
+        /^(?=.{1,253}$)([a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,}$/.test(value),
+      "Enter a hostname like app.example.com",
+    ),
+  tls: z.enum(["letsencrypt", "external", "none"]).default("letsencrypt"),
+});
+
+export type EdgeCreateInput = z.infer<typeof edgeCreateSchema>;
+export type DomainCreateInput = z.infer<typeof domainCreateSchema>;

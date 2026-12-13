@@ -34,6 +34,8 @@ export const edgeStreamRouteSchema = z.object({
 
 export const edgeConfigSchema = z.object({
   revision: z.number().int().nonnegative(),
+  /** ACME account email used by the edge in dedicated mode. */
+  acmeEmail: z.string().optional(),
   httpRoutes: z.array(edgeHttpRouteSchema),
   streamRoutes: z.array(edgeStreamRouteSchema),
 });
@@ -43,6 +45,7 @@ export const edgeApplyResultSchema = z.object({
   appliedAt: z.string(),
   nginxOk: z.boolean(),
   activeRoutes: z.number().int().nonnegative(),
+  warnings: z.array(z.string()).default([]),
   message: z.string().optional(),
 });
 

@@ -1,5 +1,5 @@
 import { and, desc, eq } from "drizzle-orm";
-import { ArrowLeft, GitBranch, Play, Server as ServerIcon, TerminalSquare } from "lucide-react";
+import { ArrowLeft, GitBranch, Play, Server as ServerIcon, TerminalSquare, Trash2 } from "lucide-react";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 
@@ -15,6 +15,7 @@ import { cn } from "@/lib/utils";
 
 import {
   deployments,
+  domains,
   environments,
   getDb,
   portAllocations,
@@ -24,7 +25,8 @@ import {
 } from "@zdeploy/db";
 import { serviceConfigSchema, serviceSourceSchema } from "@zdeploy/shared";
 
-import { deployAction } from "../actions";
+import { deleteDomainAction, deployAction } from "../actions";
+import { DomainForm } from "./domain-form";
 
 export const dynamic = "force-dynamic";
 
@@ -58,6 +60,12 @@ export default async function ServicePage({
     .select()
     .from(portAllocations)
     .where(eq(portAllocations.serviceId, service.id));
+
+  const domainRows = await db
+    .select()
+    .from(domains)
+    .where(eq(domains.serviceId, service.id))
+    .orderBy(domains.host);
 
   const deploymentRows = await db
     .select()
@@ -236,6 +244,74 @@ export default async function ServicePage({
           </CardContent>
         </Card>
       </div>
+
+      <Card>
+        <CardHeader className="flex-row items-center justify-between">
+          <CardTitle>Domains</CardTitle>
+          <Badge variant="muted">{domainRows.length}</Badge>
+        </CardHeader>
+        <CardContent className="space-y-4">
+          {domainRows.length === 0 ? (
+            <p className="text-sm text-muted-foreground">
+              No domains yet. Add one below; the edge routes it to this service&apos;s active
+              blue/green slot.
+            </p>
+          ) : (
+            <Table>
+              <TableHeader>
+                <TableRow>
+                  <TableHead>Host</TableHead>
+                  <TableHead>TLS</TableHead>
+                  <TableHead>Target port</TableHead>
+                  <TableHead className="text-right">Actions</TableHead>
+                </TableRow>
+              </TableHeader>
+              <TableBody>
+                {domainRows.map((domain) => (
+                  <TableRow key={domain.id}>
+                    <TableCell className="font-mono text-xs text-foreground">
+                      {domain.host}
+                    </TableCell>
+                    <TableCell>
+                      <Badge variant={domain.tls === "letsencrypt" ? "default" : "muted"}>
+                        {domain.tls === "letsencrypt"
+                          ? "Let's Encrypt"
+                          : domain.tls === "external"
+                            ? "External TLS"
+                            : "HTTP only"}
+                      </Badge>
+                    </TableCell>
+                    <TableCell>
+                      <Badge variant="muted">
+                        {service.activeSlot === "blue" ? bluePort : greenPort}
+                      </Badge>
+                    </TableCell>
+                    <TableCell className="text-right">
+                      <form action={deleteDomainAction} className="inline-flex">
+                        <input type="hidden" name="domainId" value={domain.id} />
+                        <input type="hidden" name="projectSlug" value={project.slug} />
+                        <input type="hidden" name="serviceSlug" value={service.slug} />
+                        <Button type="submit" variant="danger" size="sm">
+                          <Trash2 />
+                          Remove
+                        </Button>
+                      </form>
+                    </TableCell>
+                  </TableRow>
+                ))}
+              </TableBody>
+            </Table>
+          )}
+
+          <div className="border-t border-border/70 pt-4">
+            <DomainForm
+              serviceId={service.id}
+              projectSlug={project.slug}
+              serviceSlug={service.slug}
+            />
+          </div>
+        </CardContent>
+      </Card>
     </div>
   );
 }

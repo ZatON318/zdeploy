@@ -193,6 +193,9 @@ importers:
       '@zdeploy/db':
         specifier: workspace:*
         version: link:../../packages/db
+      '@zdeploy/edge':
+        specifier: workspace:*
+        version: link:../../packages/edge
       '@zdeploy/shared':
         specifier: workspace:*
         version: link:../../packages/shared
@@ -251,6 +254,9 @@ importers:
       '@zdeploy/db':
         specifier: workspace:*
         version: link:../../packages/db
+      '@zdeploy/edge':
+        specifier: workspace:*
+        version: link:../../packages/edge
       '@zdeploy/shared':
         specifier: workspace:*
         version: link:../../packages/shared
@@ -292,6 +298,25 @@ importers:
       drizzle-kit:
         specifier: 0.31.11
         version: 0.31.11
+      typescript:
+        specifier: 5.9.3
+        version: 5.9.3
+
+  packages/edge:
+    dependencies:
+      '@zdeploy/db':
+        specifier: workspace:*
+        version: link:../db
+      '@zdeploy/shared':
+        specifier: workspace:*
+        version: link:../shared
+      drizzle-orm:
+        specifier: 0.45.4
+        version: 0.45.4(postgres@3.4.11)
+    devDependencies:
+      '@types/node':
+        specifier: 24.19.4
+        version: 24.19.4
       typescript:
         specifier: 5.9.3
         version: 5.9.3

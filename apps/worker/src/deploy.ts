@@ -19,6 +19,7 @@ import {
   serviceSourceSchema,
   type AgentDeployJob,
 } from "@zdeploy/shared";
+import { pushEdgeConfig } from "@zdeploy/edge";
 
 import { streamDeploy, teardownAgent } from "./agent";
 import { decryptSecret } from "./crypto";
@@ -180,6 +181,27 @@ async function runDeployment(deployment: Deployment): Promise<void> {
       .where(eq(services.id, service.id));
 
     write(`[${timestamp()}] Deployment is live at ${job.bindIp}:${job.hostPort}`);
+
+    try {
+      const sync = await pushEdgeConfig();
+      if (sync.skipped) {
+        write(`[${timestamp()}] No edge registered; route sync skipped`);
+      } else if (!sync.ok) {
+        write(`[${timestamp()}] Edge route sync failed: ${sync.error ?? "unknown error"}`);
+      } else {
+        const warnings =
+          sync.warnings.length > 0 ? ` (${sync.warnings.join("; ")})` : "";
+        write(
+          `[${timestamp()}] Edge routes updated: ${sync.result?.activeRoutes ?? 0} active${warnings}`,
+        );
+      }
+    } catch (error) {
+      write(
+        `[${timestamp()}] Warning: edge route sync crashed: ${
+          error instanceof Error ? error.message : String(error)
+        }`,
+      );
+    }
 
     try {
       await teardownAgent(server.agentUrl, token, service.id, deployment.id);

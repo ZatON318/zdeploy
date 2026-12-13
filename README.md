@@ -7,7 +7,7 @@ WireGuard, with [WarpScape](../WarpScape) managing the tunnel peers.
 Three parts:
 
 1. **Core** (`apps/panel`, `apps/worker`) — UI, API, Postgres, deploy engine.
-2. **Edge** (`apps/edge-agent`, M2) — nginx on the VPS, routes pushed by the core.
+2. **Edge** (`apps/edge`) — nginx on the VPS, routes pushed by the core, certbot.
 3. **WarpScape integration** — peer lifecycle + raw port forwards over the
    existing WireGuard hub.
 
@@ -15,20 +15,37 @@ Deployment guide: [docs/deployment.md](docs/deployment.md).
 
 ## Status
 
-Milestones 0–1. What exists today:
+Milestones 0–2. What exists today:
 
-- pnpm monorepo: panel, worker, Go node agent, shared schemas and the Drizzle layer
-- Postgres in Docker on `127.0.0.1:55432`
+- pnpm monorepo: panel, worker, Go node agent, Go edge, shared schemas and the Drizzle layer
+- One-command single-host stack: `docker-compose.deploy.yml` runs panel, worker,
+  Postgres and an agent together
 - First-run setup, session auth, Dokploy-style console shell
 - Projects, services with reserved blue/green host ports, servers with agent tokens
 - Deploy pipeline: git clone → Docker build → container start, streamed logs and
   blue/green handoff (new slot goes live, old container is removed)
+- Edge proxy on a VPS: nginx config reconciliation, domain routing, certbot
+  (dedicated mode) or behind-proxy mode
 - Server heartbeat, agent version tracking and drift detection
 
-Production deploys over the edge and WarpScape onboarding land in M2; compose,
-databases, backups and previews follow in M3.
+WarpScape peer auto-onboarding and compose/database services are next.
+
 
 ## Quick start
+
+### Single-host stack (recommended)
+
+```bash
+cp .env.example .env
+# set APP_SECRET and LOCAL_AGENT_TOKEN (openssl rand -hex 32)
+docker compose -f docker-compose.deploy.yml up -d --build
+```
+
+Open http://localhost:3000. The panel, worker, Postgres and a local agent start
+together; the panel auto-registers the "Local" server. Set `LOCAL_AGENT_WG_IP`
+when app ports should bind to the WireGuard address.
+
+### Development
 
 ```bash
 pnpm install
@@ -43,7 +60,8 @@ console.
 
 ## Run an agent
 
-Build both binaries (Windows + Linux):
+The compose stack already includes one. For extra nodes, build both binaries
+(Windows + Linux):
 
 ```powershell
 powershell -ExecutionPolicy Bypass -File apps/agent/build.ps1
@@ -58,6 +76,22 @@ Start it on a node with the token shown when the server was added:
 The agent needs `docker` (and `git` for git sources) on `PATH`. Ports are bound
 to the server's WireGuard IP, or to `127.0.0.1` when no WG IP is configured.
 
+## Deploy the edge
+
+Register the edge in the panel (Edge page) and copy the generated token, then
+on the VPS:
+
+```bash
+cp .env.edge.example .env.edge
+# EDGE_TOKEN=..., EDGE_EMAIL=...
+docker compose --env-file .env.edge -f docker-compose.edge.yml up -d --build
+```
+
+Dedicated mode owns 80/443 and requests certificates with certbot. Set
+`EDGE_MODE=behind-proxy` to listen on 127.0.0.1:8080 behind an existing proxy.
+Add domains from a service page; the core pushes the full route set and the
+worker re-syncs after every deploy.
+
 ## Deploy flow
 
 1. `POST` a deployment from the service page; the worker claims the queued row.
@@ -69,7 +103,7 @@ to the server's WireGuard IP, or to `127.0.0.1` when no WG IP is configured.
    torn down; on failure the running slot is left untouched.
 
 Logs are written under `.data/deployments/` (override with `ZDEPLOY_DATA_DIR`).
-
+In the compose stack they live in the `zdeploy-data` volume.
 
 ## Scripts
 
@@ -91,10 +125,12 @@ Logs are written under `.data/deployments/` (override with `ZDEPLOY_DATA_DIR`).
 ```
 apps/
   panel/        Next.js console (UI + server actions)
-  worker/       deploy worker (queue, agent calls, logs, heartbeats)
+  worker/       deploy worker (queue, agent calls, logs, edge sync)
   agent/        Go node agent (Docker builds and containers)
+  edge/         Go edge proxy (nginx, certbot, route reconciliation)
 packages/
   db/           Drizzle schema, client and migrations
+  edge/         desired-state builder and edge client
   shared/       Zod schemas, protocol types, constants
 ```
 
@@ -103,5 +139,6 @@ packages/
 ZDeploy only mutates Docker resources labelled with
 `io.zdeploy.managed=true` and its install id. Unmanaged containers (Portainer,
 existing stacks, ...) are read-only in the UI. Host ports are allocated from
-`20000-29999` only after checking real bindings, and are bound to the
-WireGuard address rather than `0.0.0.0`. See `packages/shared/src/constants.ts`.
+`20000-29999`; a port that is already taken makes the deployment fail instead of
+being reused. Ports bind to the WireGuard address rather than `0.0.0.0` when a
+node has one. See `packages/shared/src/constants.ts`.

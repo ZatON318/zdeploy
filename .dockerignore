@@ -1,0 +1,13 @@
+.git
+.gitignore
+**/node_modules
+**/.next
+**/.turbo
+.data
+.env
+.env.*
+!.env.example
+apps/agent/bin
+apps/panel/AGENTS.md
+docs
+*.log
