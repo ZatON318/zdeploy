@@ -141,6 +141,18 @@ docker compose -f docker-compose.deploy.yml up -d --build
 Migrations run automatically on every `up`. Data lives in the
 `zdeploy-postgres-data` and `zdeploy-data` volumes.
 
+To run published images instead of building them, use the release compose:
+
+```bash
+docker compose -f docker-compose.release.yml pull
+docker compose -f docker-compose.release.yml up -d
+```
+
+Images are published by GitHub Actions to
+`ghcr.io/zaton318/zdeploy-{panel,worker,agent,edge}`. Pin a build with
+`ZDEPLOY_TAG=sha-<commit>` or a release tag. Private packages need
+`docker login ghcr.io` once.
+
 > The compose agent runs in a container with the Docker socket mounted, so the
 > Docker socket is root-equivalent. The agent's port preflight runs inside its
 > container; the actual bind is enforced by Docker, and a conflicting host port

@@ -1,0 +1,98 @@
+name: zdeploy
+
+# Release deployment using images published by GitHub Actions to GHCR.
+# Images: ghcr.io/zaton318/zdeploy-{panel,worker,agent,edge}
+#
+#   cp .env.example .env
+#   # set APP_SECRET, LOCAL_AGENT_TOKEN, POSTGRES_PASSWORD
+#   docker compose -f docker-compose.release.yml pull
+#   docker compose -f docker-compose.release.yml up -d
+#
+# Pin a release with ZDEPLOY_TAG=v0.2.0 (defaults to latest).
+
+services:
+  postgres:
+    image: postgres:17-alpine
+    container_name: zdeploy-postgres
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: zdeploy
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-zdeploy}
+      POSTGRES_DB: zdeploy
+    ports:
+      - "127.0.0.1:${POSTGRES_PORT:-55432}:5432"
+    volumes:
+      - zdeploy-postgres-data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U zdeploy -d zdeploy"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+
+  migrate:
+    image: ghcr.io/zaton318/zdeploy-worker:${ZDEPLOY_TAG:-latest}
+    container_name: zdeploy-migrate
+    restart: "no"
+    depends_on:
+      postgres:
+        condition: service_healthy
+    env_file:
+      - .env
+    environment:
+      DATABASE_URL: postgres://zdeploy:${POSTGRES_PASSWORD:-zdeploy}@postgres:5432/zdeploy
+    command: ["pnpm", "--filter", "@zdeploy/db", "migrate"]
+
+  panel:
+    image: ghcr.io/zaton318/zdeploy-panel:${ZDEPLOY_TAG:-latest}
+    container_name: zdeploy-panel
+    restart: unless-stopped
+    depends_on:
+      postgres:
+        condition: service_healthy
+      migrate:
+        condition: service_completed_successfully
+    ports:
+      - "${PANEL_PORT:-3000}:3000"
+    env_file:
+      - .env
+    environment:
+      DATABASE_URL: postgres://zdeploy:${POSTGRES_PASSWORD:-zdeploy}@postgres:5432/zdeploy
+      ZDEPLOY_DATA_DIR: /var/lib/zdeploy
+      LOCAL_AGENT_URL: http://agent:7717
+      LOCAL_AGENT_TOKEN: ${LOCAL_AGENT_TOKEN:?set LOCAL_AGENT_TOKEN in .env}
+      LOCAL_AGENT_WG_IP: ${LOCAL_AGENT_WG_IP:-}
+    volumes:
+      - zdeploy-data:/var/lib/zdeploy:ro
+
+  worker:
+    image: ghcr.io/zaton318/zdeploy-worker:${ZDEPLOY_TAG:-latest}
+    container_name: zdeploy-worker
+    restart: unless-stopped
+    depends_on:
+      postgres:
+        condition: service_healthy
+      migrate:
+        condition: service_completed_successfully
+    env_file:
+      - .env
+    environment:
+      DATABASE_URL: postgres://zdeploy:${POSTGRES_PASSWORD:-zdeploy}@postgres:5432/zdeploy
+      ZDEPLOY_DATA_DIR: /var/lib/zdeploy
+    volumes:
+      - zdeploy-data:/var/lib/zdeploy
+
+  agent:
+    image: ghcr.io/zaton318/zdeploy-agent:${ZDEPLOY_TAG:-latest}
+    container_name: zdeploy-agent
+    restart: unless-stopped
+    environment:
+      ZDEPLOY_TOKEN: ${LOCAL_AGENT_TOKEN:?set LOCAL_AGENT_TOKEN in .env}
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock
+    command: ["--addr", "0.0.0.0:7717"]
+
+volumes:
+  zdeploy-postgres-data:
+    name: zdeploy-postgres-data
+  zdeploy-data:
+    name: zdeploy-data

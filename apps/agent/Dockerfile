@@ -5,7 +5,7 @@ COPY apps/agent/go.mod ./
 COPY apps/agent/*.go ./
 RUN CGO_ENABLED=0 go build -trimpath -ldflags "-s -w" -o /out/zdeploy-agent .
 
-FROM alpine:3.22
+FROM alpine:3.22 AS agent
 
 RUN apk add --no-cache ca-certificates docker-cli git
 

@@ -5,7 +5,7 @@ COPY apps/edge/go.mod ./
 COPY apps/edge/*.go ./
 RUN CGO_ENABLED=0 go build -trimpath -ldflags "-s -w" -o /out/zdeploy-edge .
 
-FROM nginx:alpine
+FROM nginx:alpine AS edge
 
 RUN apk add --no-cache ca-certificates certbot
 

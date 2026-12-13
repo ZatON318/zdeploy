@@ -76,6 +76,30 @@ Start it on a node with the token shown when the server was added:
 The agent needs `docker` (and `git` for git sources) on `PATH`. Ports are bound
 to the server's WireGuard IP, or to `127.0.0.1` when no WG IP is configured.
 
+## Published images
+
+Pushing to `main` or a `v*` tag publishes four images to GitHub Container
+Registry via `.github/workflows/docker-publish.yml`:
+
+- `ghcr.io/zaton318/zdeploy-panel`
+- `ghcr.io/zaton318/zdeploy-worker`
+- `ghcr.io/zaton318/zdeploy-agent`
+- `ghcr.io/zaton318/zdeploy-edge`
+
+Use the release compose instead of building locally:
+
+```bash
+cp .env.example .env
+# set APP_SECRET, LOCAL_AGENT_TOKEN, POSTGRES_PASSWORD
+docker compose -f docker-compose.release.yml pull
+docker compose -f docker-compose.release.yml up -d
+```
+
+Pin a specific build with `ZDEPLOY_TAG=sha-<commit>` or a release tag. Packages
+are private by default; authenticate once with
+`docker login ghcr.io -u <github-user>` (personal access token with
+`read:packages`).
+
 ## Deploy the edge
 
 Register the edge in the panel (Edge page) and copy the generated token, then
