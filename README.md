@@ -95,8 +95,8 @@ docker compose -f docker-compose.release.yml pull
 docker compose -f docker-compose.release.yml up -d
 ```
 
-Pin a specific build with `ZDEPLOY_TAG=sha-<commit>` or a release tag. Packages
-are private by default; authenticate once with
+Pin a specific build with `ZDEPLOY_TAG=sha-<commit>` or a release tag. If you
+switch the packages to private, authenticate once with
 `docker login ghcr.io -u <github-user>` (personal access token with
 `read:packages`).
 
