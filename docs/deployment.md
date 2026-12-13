@@ -150,8 +150,8 @@ docker compose -f docker-compose.release.yml up -d
 
 Images are published by GitHub Actions to
 `ghcr.io/zaton318/zdeploy-{panel,worker,agent,edge}`. Pin a build with
-`ZDEPLOY_TAG=sha-<commit>` or a release tag. If you make the packages private,
-run `docker login ghcr.io` once.
+`ZDEPLOY_TAG=sha-<commit>` or a release tag. Images are `linux/amd64` only. If
+you make the packages private, run `docker login ghcr.io` once.
 
 > The compose agent runs in a container with the Docker socket mounted, so the
 > Docker socket is root-equivalent. The agent's port preflight runs inside its
