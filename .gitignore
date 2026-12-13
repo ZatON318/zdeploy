@@ -15,3 +15,4 @@ coverage/
 .vercel/
 .data/
 apps/agent/bin/
+apps/panel/AGENTS.md

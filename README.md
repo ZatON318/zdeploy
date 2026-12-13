@@ -7,9 +7,11 @@ WireGuard, with [WarpScape](../WarpScape) managing the tunnel peers.
 Three parts:
 
 1. **Core** (`apps/panel`, `apps/worker`) — UI, API, Postgres, deploy engine.
-2. **Edge** (`apps/edge-agent`) — nginx on the VPS, routes pushed by the core.
+2. **Edge** (`apps/edge-agent`, M2) — nginx on the VPS, routes pushed by the core.
 3. **WarpScape integration** — peer lifecycle + raw port forwards over the
    existing WireGuard hub.
+
+Deployment guide: [docs/deployment.md](docs/deployment.md).
 
 ## Status
 
